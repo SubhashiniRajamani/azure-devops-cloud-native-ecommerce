@@ -20,7 +20,7 @@ function App() {
   }, []);
 
   const total = cart.reduce(
-    (sum, product) => sum + product.price, 0
+    (sum, product) => sum + Number(product.price), 0
   );
 
   return (

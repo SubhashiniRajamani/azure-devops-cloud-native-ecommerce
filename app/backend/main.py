@@ -1,18 +1,26 @@
 
+import os
+import psycopg
+
 from fastapi import FastAPI, HTTPException
+from psycopg.rows import dict_row
 
 app = FastAPI(
     title="CloudCart API",
-    description="Cloud-native e-commerce backend",
-    version="1.0.0"
+    version="2.0.0"
 )
 
-products = [
-    {"id": 1, "name": "Wireless Headphones", "price": 2499},
-    {"id": 2, "name": "Mechanical Keyboard", "price": 3999},
-    {"id": 3, "name": "Wireless Mouse", "price": 1299},
-    {"id": 4, "name": "Smart Watch", "price": 4999}
-]
+
+def get_connection():
+    return psycopg.connect(
+        host=os.getenv("DB_HOST", "db"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        dbname=os.getenv("DB_NAME", "cloudcart"),
+        user=os.getenv("DB_USER", "cloudcart"),
+        password=os.environ["DB_PASSWORD"],
+        connect_timeout=5,
+        row_factory=dict_row
+    )
 
 
 @app.get("/")
@@ -28,18 +36,46 @@ def health():
     }
 
 
+@app.get("/ready")
+def ready():
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT 1")
+
+        return {"status": "ready", "database": "connected"}
+
+    except psycopg.Error:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
+
+
 @app.get("/api/products")
 def get_products():
-    return products
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, name, price FROM products ORDER BY id"
+            )
+            return cursor.fetchall()
 
 
 @app.get("/api/products/{product_id}")
 def get_product(product_id: int):
-    for product in products:
-        if product["id"] == product_id:
-            return product
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, name, price FROM products WHERE id = %s",
+                (product_id,)
+            )
+            product = cursor.fetchone()
 
-    raise HTTPException(
-        status_code=404,
-        detail="Product not found"
-    )
+    if product is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Product not found"
+        )
+
+    return product
