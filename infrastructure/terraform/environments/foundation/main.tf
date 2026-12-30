@@ -1,0 +1,30 @@
+
+locals {
+  common_tags = {
+    Project   = "CloudCart"
+    ManagedBy = "Terraform"
+    Purpose   = "DevOps-Portfolio"
+  }
+}
+
+module "shared_resource_group" {
+  source = "../../modules/resource-group"
+
+  name     = "rg-${var.project_name}-shared"
+  location = var.location
+
+  tags = merge(local.common_tags, {
+    Environment = "shared"
+  })
+}
+
+module "dev_resource_group" {
+  source = "../../modules/resource-group"
+
+  name     = "rg-${var.project_name}-dev"
+  location = var.location
+
+  tags = merge(local.common_tags, {
+    Environment = "dev"
+  })
+}
