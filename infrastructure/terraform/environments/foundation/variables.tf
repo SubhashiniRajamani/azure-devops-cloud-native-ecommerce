@@ -14,5 +14,5 @@ variable "project_name" {
 variable "acr_name" {
   description = "Globally unique name of the Azure Container Registry"
   type        = string
-  default     = "acrcloudcart2026"
+  default     = "acrcloudcartsh20261230"
 }
