@@ -1,0 +1,20 @@
+
+output "container_app_environment_id" {
+  value = azurerm_container_app_environment.this.id
+}
+
+output "container_app_environment_name" {
+  value = azurerm_container_app_environment.this.name
+}
+
+output "managed_identity_id" {
+  value = azurerm_user_assigned_identity.aca.id
+}
+
+output "acr_login_server" {
+  value = data.azurerm_container_registry.shared.login_server
+}
+
+output "postgres_subnet_id" {
+  value = module.network.postgres_subnet_id
+}
