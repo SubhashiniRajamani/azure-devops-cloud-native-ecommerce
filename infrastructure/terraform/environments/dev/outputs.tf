@@ -18,3 +18,15 @@ output "acr_login_server" {
 output "postgres_subnet_id" {
   value = module.network.postgres_subnet_id
 }
+
+output "postgres_server_name" {
+  value = azurerm_postgresql_flexible_server.this.name
+}
+
+output "postgres_fqdn" {
+  value = azurerm_postgresql_flexible_server.this.fqdn
+}
+
+output "postgres_database_name" {
+  value = azurerm_postgresql_flexible_server_database.cloudcart.name
+}
