@@ -24,6 +24,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
   location            = "eastus2"
 
   version                = "16"
+  zone                   = "1"
   administrator_login    = "cloudcartadmin"
   administrator_password = random_password.postgres.result
 

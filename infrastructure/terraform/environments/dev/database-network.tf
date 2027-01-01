@@ -16,6 +16,7 @@ resource "azurerm_subnet" "database" {
   resource_group_name  = data.azurerm_resource_group.dev.name
   virtual_network_name = azurerm_virtual_network.database.name
   address_prefixes     = ["10.21.2.0/28"]
+  service_endpoints    = ["Microsoft.Storage"]
 
   delegation {
     name = "postgres-delegation"
