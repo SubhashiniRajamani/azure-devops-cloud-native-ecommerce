@@ -1,4 +1,3 @@
-
 # Generate a globally unique server name
 
 resource "random_id" "postgres_suffix" {
@@ -22,7 +21,7 @@ resource "random_password" "postgres" {
 resource "azurerm_postgresql_flexible_server" "this" {
   name                = "pg-cloudcart-${random_id.postgres_suffix.hex}"
   resource_group_name = data.azurerm_resource_group.dev.name
-  location            = data.azurerm_resource_group.dev.location
+  location            = "eastus2"
 
   version                = "16"
   administrator_login    = "cloudcartadmin"
@@ -34,7 +33,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
 
   geo_redundant_backup_enabled = false
 
-  delegated_subnet_id = module.network.postgres_subnet_id
+  delegated_subnet_id = azurerm_subnet.database.id
   private_dns_zone_id = module.network.postgres_dns_zone_id
 
   public_network_access_enabled = false
@@ -42,7 +41,8 @@ resource "azurerm_postgresql_flexible_server" "this" {
   tags = local.tags
 
   depends_on = [
-    module.network
+    azurerm_private_dns_zone_virtual_network_link.database,
+    azurerm_virtual_network_peering.db_to_app
   ]
 }
 
