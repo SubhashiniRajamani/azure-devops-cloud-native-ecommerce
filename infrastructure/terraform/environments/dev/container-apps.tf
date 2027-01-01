@@ -166,7 +166,11 @@ resource "azurerm_container_app" "frontend" {
       percentage      = 100
     }
   }
-
+  lifecycle {
+    ignore_changes = [
+      template[0].container[0].image
+    ]
+  }
   tags = local.tags
 }
 

@@ -1,5 +1,5 @@
 
-name: CloudCart CI Pipeline
+name: CloudCart CI/CD Pipeline
 
 on:
   push:
@@ -12,6 +12,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: cloudcart-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   validate:
@@ -122,3 +126,111 @@ jobs:
         run: |
           echo "Backend: $ACR_LOGIN_SERVER/cloudcart-backend:$IMAGE_TAG"
           echo "Frontend: $ACR_LOGIN_SERVER/cloudcart-frontend:$IMAGE_TAG"
+  deploy:
+    name: Deploy to Azure Container Apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    needs: publish
+
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      RESOURCE_GROUP: rg-cloudcart-dev
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      IMAGE_TAG: ${{ github.sha }}
+
+    steps:
+      - name: Azure login using OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy backend Container App
+        run: |
+          az containerapp update \
+            --name backend \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "$ACR_LOGIN_SERVER/cloudcart-backend:$IMAGE_TAG" \
+            --output none
+
+      - name: Deploy frontend Container App
+        run: |
+          az containerapp update \
+            --name frontend \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "$ACR_LOGIN_SERVER/cloudcart-frontend:$IMAGE_TAG" \
+            --output none
+
+      - name: Verify deployed revisions
+        run: |
+          set -euo pipefail
+
+          for app in backend frontend; do
+            ready=false
+
+            for attempt in {1..30}; do
+              latest=$(az containerapp show \
+                --name "$app" \
+                --resource-group "$RESOURCE_GROUP" \
+                --query properties.latestRevisionName -o tsv)
+
+              available=$(az containerapp show \
+                --name "$app" \
+                --resource-group "$RESOURCE_GROUP" \
+                --query properties.latestReadyRevisionName -o tsv)
+
+              if [[ -n "$latest" && "$latest" == "$available" ]]; then
+                echo "$app revision is ready: $latest"
+                ready=true
+                break
+              fi
+
+              sleep 10
+            done
+
+            if [[ "$ready" != "true" ]]; then
+              echo "$app failed to become ready"
+              exit 1
+            fi
+          done
+
+      - name: Get frontend URL
+        id: frontend
+        run: |
+          FQDN=$(az containerapp show \
+            --name frontend \
+            --resource-group "$RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn \
+            --output tsv)
+
+          echo "url=https://$FQDN" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test frontend health
+        run: |
+          curl --fail --retry 15 --retry-delay 5 \
+            --retry-all-errors --max-time 15 \
+            "${{ steps.frontend.outputs.url }}/healthz"
+
+      - name: Smoke test product API
+        run: |
+          curl --fail --retry 15 --retry-delay 5 \
+            --retry-all-errors --max-time 15 \
+            "${{ steps.frontend.outputs.url }}/api/products" \
+            --output products.json
+
+          jq -e 'type == "array" and length == 6' products.json
+
+      - name: Deployment summary
+        run: |
+          echo "## CloudCart Deployment Successful" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Image tag: $IMAGE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Environment: Development" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Application: ${{ steps.frontend.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Smoke tests: Passed" >> "$GITHUB_STEP_SUMMARY"
