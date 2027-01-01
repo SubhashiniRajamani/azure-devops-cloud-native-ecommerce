@@ -1,0 +1,273 @@
+
+name: CloudCart-$(Date:yyyyMMdd)-$(Rev:r)
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  ACR_NAME: acrcloudcartsh20261230
+  ACR_LOGIN_SERVER: acrcloudcartsh20261230.azurecr.io
+  RESOURCE_GROUP: rg-cloudcart-dev
+  IMAGE_TAG: ado-$(Build.SourceVersion)-$(Build.BuildId)
+
+stages:
+
+  # STAGE 1: BUILD AND TEST
+
+  - stage: BuildAndTest
+    displayName: Build and Test
+
+    jobs:
+      - job: Validate
+        displayName: Application Validation
+        timeoutInMinutes: 20
+
+        steps:
+          - checkout: self
+
+          - bash: |
+              set -euo pipefail
+
+              printf 'POSTGRES_DB=cloudcart\nPOSTGRES_USER=cloudcart\nPOSTGRES_PASSWORD=%s\n' \
+                "$(openssl rand -hex 24)" > .env
+            displayName: Generate test environment
+
+          - bash: |
+              set -euo pipefail
+              docker compose config --quiet
+              docker compose up -d --build
+            displayName: Build and start containers
+
+          - bash: |
+              set -euo pipefail
+
+              curl -fsS --retry 20 \
+                --retry-delay 3 --retry-all-errors \
+                --max-time 5 \
+                http://127.0.0.1:8000/health
+
+              curl -fsS --retry 20 \
+                --retry-delay 3 --retry-all-errors \
+                --max-time 5 \
+                http://127.0.0.1:8000/ready
+
+              curl -fsS --retry 20 \
+                --retry-delay 3 --retry-all-errors \
+                --max-time 5 \
+                http://127.0.0.1:5173/healthz
+
+            displayName: Test application health
+
+          - bash: |
+              set -euo pipefail
+
+              curl -fsS http://127.0.0.1:5173/api/products | \
+                jq -e 'type == "array" and length == 6'
+
+              docker compose ps
+
+            displayName: Test product API
+
+          - bash: |
+              docker compose logs --no-color
+            condition: failed()
+            displayName: Troubleshooting logs
+
+          - bash: |
+              docker compose down -v
+              rm -f .env
+            condition: always()
+            displayName: Clean up test containers
+
+  # STAGE 2: PUBLISH IMAGES
+
+  - stage: Publish
+    displayName: Publish Docker Images
+    dependsOn: BuildAndTest
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+    jobs:
+      - job: PublishImages
+        displayName: Build and Push to ACR
+        timeoutInMinutes: 20
+
+        steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: Authenticate and Publish Images
+
+            inputs:
+              azureSubscription: sc-cloudcart-dev
+              scriptType: bash
+              scriptLocation: inlineScript
+
+              inlineScript: |
+                set -euo pipefail
+
+                az acr login --name "$(ACR_NAME)"
+
+                docker build \
+                  --platform linux/amd64 \
+                  -t "$(ACR_LOGIN_SERVER)/cloudcart-backend:$(IMAGE_TAG)" \
+                  ./app/backend
+
+                docker build \
+                  --platform linux/amd64 \
+                  -t "$(ACR_LOGIN_SERVER)/cloudcart-frontend:$(IMAGE_TAG)" \
+                  ./app/frontend
+
+                docker push \
+                  "$(ACR_LOGIN_SERVER)/cloudcart-backend:$(IMAGE_TAG)"
+
+                docker push \
+                  "$(ACR_LOGIN_SERVER)/cloudcart-frontend:$(IMAGE_TAG)"
+
+                echo "Published image tag: $(IMAGE_TAG)"
+
+  # STAGE 3: DEPLOY APPLICATION
+
+  - stage: Deploy
+    displayName: Deploy to Azure Container Apps
+    dependsOn: Publish
+    condition: succeeded()
+
+    jobs:
+      - job: DeployApplications
+        displayName: Deploy CloudCart
+        timeoutInMinutes: 20
+
+        steps:
+          - checkout: none
+
+          - task: AzureCLI@2
+            displayName: Deploy Backend and Frontend
+
+            inputs:
+              azureSubscription: sc-cloudcart-dev
+              scriptType: bash
+              scriptLocation: inlineScript
+
+              inlineScript: |
+                set -euo pipefail
+
+                az containerapp update \
+                  --name backend \
+                  --resource-group "$(RESOURCE_GROUP)" \
+                  --image "$(ACR_LOGIN_SERVER)/cloudcart-backend:$(IMAGE_TAG)" \
+                  --output none
+
+                az containerapp update \
+                  --name frontend \
+                  --resource-group "$(RESOURCE_GROUP)" \
+                  --image "$(ACR_LOGIN_SERVER)/cloudcart-frontend:$(IMAGE_TAG)" \
+                  --output none
+
+                echo "Application deployment completed"
+
+          - task: AzureCLI@2
+            displayName: Verify Container App Revisions
+
+            inputs:
+              azureSubscription: sc-cloudcart-dev
+              scriptType: bash
+              scriptLocation: inlineScript
+
+              inlineScript: |
+                set -euo pipefail
+
+                for app in backend frontend; do
+
+                  ready=false
+
+                  for attempt in {1..30}; do
+
+                    latest=$(az containerapp show \
+                      --name "$app" \
+                      --resource-group "$(RESOURCE_GROUP)" \
+                      --query properties.latestRevisionName \
+                      --output tsv)
+
+                    available=$(az containerapp show \
+                      --name "$app" \
+                      --resource-group "$(RESOURCE_GROUP)" \
+                      --query properties.latestReadyRevisionName \
+                      --output tsv)
+
+                    if [[ -n "$latest" && "$latest" == "$available" ]]; then
+                      echo "$app revision is ready: $latest"
+                      ready=true
+                      break
+                    fi
+
+                    sleep 10
+
+                  done
+
+                  if [[ "$ready" != "true" ]]; then
+                    echo "$app failed to become ready"
+                    exit 1
+                  fi
+
+                done
+
+  # STAGE 4: SMOKE TESTS
+
+  - stage: SmokeTest
+    displayName: Smoke Tests
+    dependsOn: Deploy
+    condition: succeeded()
+
+    jobs:
+      - job: VerifyDeployment
+        displayName: Verify Live Application
+        timeoutInMinutes: 10
+
+        steps:
+          - checkout: none
+
+          - task: AzureCLI@2
+            displayName: Production-like Smoke Tests
+
+            inputs:
+              azureSubscription: sc-cloudcart-dev
+              scriptType: bash
+              scriptLocation: inlineScript
+
+              inlineScript: |
+                set -euo pipefail
+
+                FQDN=$(az containerapp show \
+                  --name frontend \
+                  --resource-group "$(RESOURCE_GROUP)" \
+                  --query properties.configuration.ingress.fqdn \
+                  --output tsv)
+
+                URL="https://$FQDN"
+
+                echo "Testing: $URL"
+
+                curl -fsS \
+                  --retry 15 \
+                  --retry-delay 5 \
+                  --retry-all-errors \
+                  --max-time 15 \
+                  "$URL/healthz"
+
+                curl -fsS \
+                  --retry 15 \
+                  --retry-delay 5 \
+                  --retry-all-errors \
+                  --max-time 15 \
+                  "$URL/api/products" \
+                  --output products.json
+
+                jq -e 'type == "array" and length == 6' products.json
+
+                echo "CloudCart deployment successful"
+                echo "Image tag: $(IMAGE_TAG)"
+                echo "Application URL: $URL"
+                echo "All smoke tests passed"
