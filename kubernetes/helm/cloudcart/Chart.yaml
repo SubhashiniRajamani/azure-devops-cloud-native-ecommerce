@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cloudcart
+description: Cloud-native e-commerce application deployed on Azure Kubernetes Service
+type: application
+version: 0.1.0
+appVersion: "2.0.0"

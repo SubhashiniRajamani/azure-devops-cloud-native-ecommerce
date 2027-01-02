@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudcart-config
+  namespace: {{ .Release.Namespace }}
+
+data:
+  DB_HOST: {{ .Values.database.host | quote }}
+  DB_PORT: {{ .Values.database.port | quote }}
+  DB_NAME: {{ .Values.database.name | quote }}
+  DB_USER: {{ .Values.database.user | quote }}
+  PGSSLMODE: {{ .Values.database.sslMode | quote }}
+  BACKEND_UPSTREAM: "backend:8000"

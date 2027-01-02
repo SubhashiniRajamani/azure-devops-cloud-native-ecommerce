@@ -1,0 +1,24 @@
+registry: acrcloudcartsh20261230.azurecr.io
+
+imageTag: "ado-7a8da7e7f5c5bef518affdb63c753044e87b7c06-6"
+
+backend:
+  repository: cloudcart-backend
+  replicas: 2
+
+frontend:
+  repository: cloudcart-frontend
+  replicas: 2
+  serviceType: ClusterIP
+
+database:
+  host: pg-cloudcart-aee96c04.postgres.database.azure.com
+  port: "5432"
+  name: cloudcart
+  user: cloudcartadmin
+  sslMode: require
+
+identity:
+  clientId: "3891655d-e730-4384-a661-c013601ee93a"
+  tenantId: "f1710c75-ecdf-48ad-b144-e2f85222c4f1"
+  keyvaultName: kv-cloudcart-aee96c04
