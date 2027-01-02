@@ -1,0 +1,29 @@
+output "id" {
+  description = "AKS cluster resource ID"
+  value       = azurerm_kubernetes_cluster.this.id
+}
+
+output "name" {
+  description = "AKS cluster name"
+  value       = azurerm_kubernetes_cluster.this.name
+}
+
+output "oidc_issuer_url" {
+  description = "AKS OIDC issuer URL"
+  value       = azurerm_kubernetes_cluster.this.oidc_issuer_url
+}
+
+output "kubelet_object_id" {
+  description = "AKS kubelet identity object ID"
+  value       = azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id
+}
+
+output "node_resource_group" {
+  description = "AKS managed node resource group"
+  value       = azurerm_kubernetes_cluster.this.node_resource_group
+}
+
+output "control_plane_identity_id" {
+  description = "AKS control plane managed identity ID"
+  value       = azurerm_user_assigned_identity.control_plane.id
+}
